@@ -1,0 +1,607 @@
+name: Build GTA VI Mobile IPA
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Write project files
+        run: |
+          mkdir -p GTAVIMobile/Assets.xcassets/AppIcon.appiconset
+          mkdir -p "$(dirname project.yml)"
+          cat > project.yml <<'YML_EOF'
+          name: GTAVIMobile
+          options:
+            deploymentTarget:
+              iOS: "16.0"
+          targets:
+            GTAVIMobile:
+              type: application
+              platform: iOS
+              sources: [GTAVIMobile]
+              settings:
+                base:
+                  PRODUCT_BUNDLE_IDENTIFIER: com.vicelauncher.demo.gtavimobile
+                  PRODUCT_NAME: GTAVIMobile
+                  MARKETING_VERSION: "1.0"
+                  CURRENT_PROJECT_VERSION: "1"
+                  SWIFT_VERSION: "5.0"
+                  TARGETED_DEVICE_FAMILY: "1"
+                  GENERATE_INFOPLIST_FILE: YES
+                  INFOPLIST_KEY_CFBundleDisplayName: "GTA VI Mobile"
+                  INFOPLIST_KEY_UILaunchScreen_Generation: YES
+                  INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+                  INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
+                  INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+                  ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+                  CODE_SIGNING_ALLOWED: NO
+          YML_EOF
+          mkdir -p "$(dirname GTAVIMobile/GTAVIMobileApp.swift)"
+          cat > GTAVIMobile/GTAVIMobileApp.swift <<'SWIFT_EOF'
+          import SwiftUI
+          import UIKit
+
+          @main
+          struct GTAVIMobileApp: App {
+              var body: some Scene {
+                  WindowGroup { RootView().preferredColorScheme(.dark) }
+              }
+          }
+
+          enum Neon {
+              static let pink = Color(red: 1.0, green: 0.18, blue: 0.58)
+              static let orange = Color(red: 1.0, green: 0.52, blue: 0.12)
+              static let cyan = Color(red: 0.2, green: 0.9, blue: 1.0)
+              static let gold = Color(red: 1.0, green: 0.85, blue: 0.4)
+              static var gradient: LinearGradient {
+                  LinearGradient(colors: [pink, orange], startPoint: .leading, endPoint: .trailing)
+              }
+          }
+
+          func tap() { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+
+          enum Route { case home, settings, about, loading }
+
+          struct RootView: View {
+              @State private var route: Route = .home
+              @AppStorage("showFPS") private var showFPS = false
+              @AppStorage("quality") private var quality = "High"
+
+              func go(_ r: Route) {
+                  tap()
+                  withAnimation(.easeInOut(duration: 0.45)) { route = r }
+              }
+
+              var body: some View {
+                  ZStack {
+                      SceneView()
+                      LinearGradient(colors: [Color.clear, Color.black.opacity(0.55)], startPoint: .center, endPoint: .bottom)
+                          .ignoresSafeArea()
+                      Group {
+                          switch route {
+                          case .home:
+                              HomeView(go: go).transition(.opacity.combined(with: .scale(scale: 1.04)))
+                          case .settings:
+                              SettingsView(back: { go(.home) }).transition(.move(edge: .trailing).combined(with: .opacity))
+                          case .about:
+                              AboutView(back: { go(.home) }).transition(.move(edge: .trailing).combined(with: .opacity))
+                          case .loading:
+                              LoadingView(finish: { go(.home) }).transition(.opacity)
+                          }
+                      }
+                      if showFPS { FPSBadge(quality: quality) }
+                  }
+                  .background(Color.black)
+              }
+          }
+
+          struct FPSBadge: View {
+              let quality: String
+              var body: some View {
+                  TimelineView(.periodic(from: Date(), by: 0.5)) { _ in
+                      let base = ["Low": 60, "Medium": 60, "High": 58, "Ultra": 45][quality] ?? 60
+                      Text("FPS \(base + Int.random(in: -2...2)) · simulated")
+                          .font(.system(size: 11, weight: .bold, design: .monospaced))
+                          .foregroundColor(Neon.cyan)
+                          .padding(.horizontal, 8).padding(.vertical, 4)
+                          .background(Color.black.opacity(0.6), in: Capsule())
+                  }
+                  .padding(.top, 8).padding(.trailing, 12)
+                  .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                  .allowsHitTesting(false)
+              }
+          }
+
+          // MARK: - Animated artwork (drawn entirely in code)
+
+          func frac(_ x: Double) -> Double { x - floor(x) }
+
+          struct SceneView: View {
+              var body: some View {
+                  TimelineView(.animation) { tl in
+                      Canvas { ctx, size in
+                          SceneView.draw(ctx, size, tl.date.timeIntervalSinceReferenceDate)
+                      }
+                  }
+                  .ignoresSafeArea()
+              }
+
+              static func noise(_ i: Int, _ s: Double) -> Double { frac(sin(Double(i) * s) * 43758.5453) }
+
+              static func draw(_ c: GraphicsContext, _ size: CGSize, _ t: Double) {
+                  let w = Double(size.width), h = Double(size.height)
+                  let hz = h * 0.64
+                  let d = min(w, h) * (w > h ? 0.62 : 0.55)
+                  let cx = w * 0.5
+                  let cy = hz - d * 0.34 + sin(t * 0.5) * 3
+
+                  // Sky
+                  let sky = Gradient(stops: [
+                      .init(color: Color(red: 0.05, green: 0.0, blue: 0.18), location: 0),
+                      .init(color: Color(red: 0.35, green: 0.03, blue: 0.45), location: 0.35),
+                      .init(color: Neon.pink, location: 0.68),
+                      .init(color: Neon.orange, location: 0.9),
+                      .init(color: Neon.gold, location: 1)])
+                  c.fill(Path(CGRect(x: 0, y: 0, width: w, height: hz + 2)), with: .linearGradient(sky, startPoint: CGPoint(x: 0, y: 0), endPoint: CGPoint(x: 0, y: hz)))
+
+                  // Twinkling stars
+                  for i in 0..<70 {
+                      let x = noise(i, 12.9898) * w
+                      let y = noise(i, 78.233) * hz * 0.5
+                      let a = 0.25 + 0.5 * abs(sin(t * 1.3 + Double(i)))
+                      c.fill(Path(ellipseIn: CGRect(x: x, y: y, width: 2, height: 2)), with: .color(Color.white.opacity(a)))
+                  }
+
+                  // Drifting clouds
+                  for i in 0..<4 {
+                      let speed = 6.0 + Double(i) * 3
+                      let x = (t * speed + Double(i) * w / 3).truncatingRemainder(dividingBy: w + 240) - 120
+                      let y = hz * (0.25 + 0.13 * Double(i))
+                      c.fill(Path(roundedRect: CGRect(x: x, y: y, width: 140, height: 6), cornerRadius: 3), with: .color(Color(red: 0.8, green: 0.3, blue: 0.7).opacity(0.35)))
+                  }
+
+                  // Sun glow + striped sun
+                  let glow = CGRect(x: cx - d, y: cy - d, width: d * 2, height: d * 2)
+                  c.fill(Path(ellipseIn: glow), with: .radialGradient(Gradient(colors: [Neon.orange.opacity(0.55), Color.clear]), center: CGPoint(x: cx, y: cy), startRadius: d * 0.3, endRadius: d))
+                  c.drawLayer { l in
+                      let r = CGRect(x: cx - d / 2, y: cy - d / 2, width: d, height: d)
+                      l.fill(Path(ellipseIn: r), with: .linearGradient(Gradient(colors: [Neon.gold, Neon.orange, Neon.pink]), startPoint: CGPoint(x: cx, y: r.minY), endPoint: CGPoint(x: cx, y: r.maxY)))
+                      l.blendMode = .clear
+                      for i in 0..<6 {
+                          let y = r.midY + d * 0.05 + Double(i) * d * 0.085
+                          l.fill(Path(CGRect(x: r.minX, y: y, width: d, height: d * 0.012 * Double(i + 1))), with: .color(Color.black))
+                      }
+                  }
+
+                  // Skyline (two layers, neon edges, blinking windows)
+                  for layer in 0..<2 {
+                      let n = layer == 0 ? 16 : 11
+                      let bw = w / Double(n)
+                      let col = layer == 0 ? Color(red: 0.30, green: 0.05, blue: 0.40) : Color(red: 0.07, green: 0.0, blue: 0.14)
+                      for i in 0..<n {
+                          let scale = layer == 0 ? 1.0 : 1.25
+                          let bh = (0.05 + 0.13 * noise(i + layer * 31, 3.17)) * h * scale
+                          let x = Double(i) * bw - (layer == 0 ? 0 : bw * 0.3)
+                          c.fill(Path(CGRect(x: x, y: hz - bh, width: bw * 0.92, height: bh + 2)), with: .color(col))
+                          c.fill(Path(CGRect(x: x, y: hz - bh, width: bw * 0.92, height: 1.5)), with: .color(Neon.pink.opacity(0.8)))
+                          if layer == 1 {
+                              for r in 0..<Int(bh / 16) {
+                                  for k in 0..<2 where noise(i * 50 + r * 3 + k, 9.1) > 0.45 {
+                                      let a = 0.35 + 0.5 * abs(sin(t * 0.7 + Double(i * 7 + r * 3 + k)))
+                                      let wc = (i + r) % 3 == 0 ? Neon.cyan : Neon.pink
+                                      let wx = x + 6 + Double(k) * bw * 0.4
+                                      let wy = hz - bh + 8 + Double(r) * 16
+                                      c.fill(Path(CGRect(x: wx, y: wy, width: 4, height: 6)), with: .color(wc.opacity(a)))
+                                  }
+                              }
+                          }
+                      }
+                  }
+
+                  // Ocean + shimmering reflections
+                  let ocean = Gradient(colors: [Color(red: 0.55, green: 0.08, blue: 0.5), Color(red: 0.1, green: 0.02, blue: 0.25)])
+                  c.fill(Path(CGRect(x: 0, y: hz, width: w, height: h - hz)), with: .linearGradient(ocean, startPoint: CGPoint(x: 0, y: hz), endPoint: CGPoint(x: 0, y: h)))
+                  c.fill(Path(CGRect(x: 0, y: hz - 1, width: w, height: 2)), with: .color(Neon.pink.opacity(0.9)))
+                  for i in 0..<18 {
+                      let p = Double(i) / 18
+                      let y = hz + 4 + pow(p, 1.6) * (h - hz)
+                      let spread = 0.25 + 0.9 * p
+                      let shimmer = 0.7 + 0.3 * sin(t * 2 + Double(i) * 1.7)
+                      let ww = d * spread * shimmer
+                      let x = cx - ww / 2 + sin(t + Double(i)) * 6
+                      c.fill(Path(roundedRect: CGRect(x: x, y: y, width: ww, height: 1.5 + 3 * p), cornerRadius: 2), with: .color(Neon.orange.opacity(0.6 * (1 - p * 0.6))))
+                  }
+
+                  // Palm trees (swaying)
+                  palm(c, w * 0.06, h + 10, h * 0.55, w * 0.10, t)
+                  palm(c, w * 0.94, h + 10, h * 0.50, -w * 0.10, t)
+                  palm(c, w * 0.20, h + 10, h * 0.30, w * 0.04, t + 1)
+                  palm(c, w * 0.82, h + 10, h * 0.28, -w * 0.04, t + 2)
+              }
+
+              static func palm(_ c: GraphicsContext, _ bx: Double, _ by: Double, _ ht: Double, _ lean: Double, _ t: Double) {
+                  let dark = Color(red: 0.04, green: 0.0, blue: 0.09)
+                  let tx = bx + lean + sin(t * 0.8 + bx) * ht * 0.015
+                  let ty = by - ht
+                  var trunk = Path()
+                  trunk.move(to: CGPoint(x: bx, y: by))
+                  trunk.addQuadCurve(to: CGPoint(x: tx, y: ty), control: CGPoint(x: bx + lean * 0.1, y: by - ht * 0.55))
+                  c.stroke(trunk, with: .color(dark), style: StrokeStyle(lineWidth: max(4, ht * 0.03), lineCap: .round))
+                  let angles: [Double] = [-170, -140, -110, -80, -50, -20, 10, 170]
+                  let len = ht * 0.42
+                  for (k, deg) in angles.enumerated() {
+                      let a = deg * Double.pi / 180
+                      let wob = sin(t * 1.2 + Double(k)) * len * 0.03
+                      let ex = tx + cos(a) * len + wob
+                      let ey = ty + sin(a) * len * 0.7 + len * 0.28
+                      let kx = tx + cos(a) * len * 0.5
+                      let ky = ty + sin(a) * len * 0.5 - len * 0.22
+                      var leaf = Path()
+                      leaf.move(to: CGPoint(x: tx, y: ty))
+                      leaf.addQuadCurve(to: CGPoint(x: ex, y: ey), control: CGPoint(x: kx, y: ky))
+                      leaf.addQuadCurve(to: CGPoint(x: tx, y: ty), control: CGPoint(x: kx, y: ky + len * 0.16))
+                      c.fill(leaf, with: .color(dark))
+                  }
+              }
+          }
+
+          // MARK: - Styles
+
+          struct PrimaryStyle: ButtonStyle {
+              func makeBody(configuration: Configuration) -> some View {
+                  configuration.label
+                      .font(.system(size: 26, weight: .black, design: .rounded))
+                      .foregroundColor(.white)
+                      .frame(maxWidth: .infinity).frame(height: 68)
+                      .background(Neon.gradient, in: Capsule())
+                      .overlay(Capsule().stroke(Color.white.opacity(0.6), lineWidth: 1.5))
+                      .shadow(color: Neon.pink.opacity(0.8), radius: 20, y: 4)
+                      .scaleEffect(configuration.isPressed ? 0.95 : 1)
+                      .animation(.spring(response: 0.3, dampingFraction: 0.6), value: configuration.isPressed)
+              }
+          }
+
+          struct GhostStyle: ButtonStyle {
+              func makeBody(configuration: Configuration) -> some View {
+                  configuration.label
+                      .font(.system(size: 14, weight: .bold, design: .rounded))
+                      .foregroundColor(.white)
+                      .frame(maxWidth: .infinity).frame(height: 50)
+                      .background(.ultraThinMaterial, in: Capsule())
+                      .overlay(Capsule().stroke(Neon.cyan.opacity(0.7), lineWidth: 1.2))
+                      .shadow(color: Neon.cyan.opacity(0.35), radius: 8)
+                      .opacity(configuration.isPressed ? 0.7 : 1)
+              }
+          }
+
+          // MARK: - Home
+
+          struct HomeView: View {
+              let go: (Route) -> Void
+              @State private var pulse = false
+              @State private var appear = false
+
+              var body: some View {
+                  GeometryReader { g in
+                      let landscape = g.size.width > g.size.height
+                      Group {
+                          if landscape {
+                              HStack(spacing: 24) {
+                                  titleBlock.frame(maxWidth: .infinity)
+                                  menu.frame(width: 320)
+                              }
+                              .padding(.horizontal, 40)
+                          } else {
+                              VStack(spacing: 0) {
+                                  Spacer(minLength: 24)
+                                  titleBlock
+                                  Spacer()
+                                  menu
+                              }
+                              .padding(.horizontal, 28).padding(.bottom, 20)
+                          }
+                      }
+                      .frame(width: g.size.width, height: g.size.height)
+                      .opacity(appear ? 1 : 0)
+                      .offset(y: appear ? 0 : 20)
+                  }
+                  .onAppear {
+                      withAnimation(.easeOut(duration: 0.8)) { appear = true }
+                      withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) { pulse = true }
+                  }
+              }
+
+              private var titleBlock: some View {
+                  VStack(spacing: 4) {
+                      Text("GRAND THEFT AUTO")
+                          .font(.system(size: 30, weight: .heavy, design: .rounded)).tracking(2)
+                          .lineLimit(1).minimumScaleFactor(0.5)
+                          .foregroundColor(.white).shadow(color: Neon.pink, radius: 12)
+                      Text("VI")
+                          .font(.system(size: 120, weight: .black, design: .rounded)).italic()
+                          .lineLimit(1).minimumScaleFactor(0.5)
+                          .foregroundStyle(LinearGradient(colors: [Neon.gold, Neon.orange, Neon.pink], startPoint: .top, endPoint: .bottom))
+                          .shadow(color: Neon.pink.opacity(0.9), radius: 22)
+                      Text("MOBILE EDITION")
+                          .font(.system(size: 15, weight: .semibold)).tracking(8)
+                          .foregroundColor(Neon.cyan).shadow(color: Neon.cyan.opacity(0.8), radius: 8)
+                  }
+                  .accessibilityElement(children: .combine)
+              }
+
+              private var menu: some View {
+                  VStack(spacing: 12) {
+                      Button { go(.loading) } label: {
+                          HStack(spacing: 10) {
+                              Image(systemName: "play.fill")
+                              Text("PLAY").tracking(6)
+                          }
+                      }
+                      .buttonStyle(PrimaryStyle())
+                      .scaleEffect(pulse ? 1.03 : 1)
+
+                      HStack(spacing: 12) {
+                          Button { go(.settings) } label: { Label("SETTINGS", systemImage: "gearshape.fill") }
+                              .buttonStyle(GhostStyle())
+                          Button { go(.about) } label: { Label("ABOUT", systemImage: "info.circle.fill") }
+                              .buttonStyle(GhostStyle())
+                      }
+                      Text("Fan-made visual simulation · Not affiliated with Rockstar Games")
+                          .font(.system(size: 10, weight: .medium)).foregroundColor(Color.white.opacity(0.55))
+                          .multilineTextAlignment(.center).padding(.top, 4)
+                  }
+              }
+          }
+
+          // MARK: - Panels (Settings / About)
+
+          struct Panel<Content: View>: View {
+              let title: String
+              let back: () -> Void
+              let content: Content
+
+              init(title: String, back: @escaping () -> Void, @ViewBuilder content: () -> Content) {
+                  self.title = title; self.back = back; self.content = content()
+              }
+
+              var body: some View {
+                  VStack(spacing: 14) {
+                      Text(title).font(.system(size: 24, weight: .black, design: .rounded)).tracking(4)
+                          .foregroundStyle(Neon.gradient).frame(maxWidth: .infinity, alignment: .leading)
+                      ScrollView(showsIndicators: false) {
+                          VStack(spacing: 18) { content }
+                      }
+                      Button(action: back) { Label("BACK", systemImage: "chevron.left") }.buttonStyle(GhostStyle())
+                  }
+                  .padding(20)
+                  .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 26))
+                  .overlay(RoundedRectangle(cornerRadius: 26).stroke(Neon.gradient, lineWidth: 1.5))
+                  .padding(.horizontal, 20).padding(.vertical, 24)
+                  .frame(maxWidth: 560)
+              }
+          }
+
+          struct Field<C: View>: View {
+              let label: String
+              let content: C
+              init(_ label: String, @ViewBuilder _ content: () -> C) { self.label = label; self.content = content() }
+              var body: some View {
+                  VStack(alignment: .leading, spacing: 8) {
+                      Text(label).font(.system(size: 12, weight: .bold)).tracking(2).foregroundColor(Neon.cyan)
+                      content
+                  }
+                  .frame(maxWidth: .infinity, alignment: .leading)
+              }
+          }
+
+          struct Chips: View {
+              let options: [String]
+              @Binding var selection: String
+              var body: some View {
+                  LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 8)], spacing: 8) {
+                      ForEach(options, id: \.self) { o in
+                          Button { selection = o; tap() } label: {
+                              Text(o)
+                                  .font(.system(size: 13, weight: .bold, design: .rounded))
+                                  .lineLimit(1).minimumScaleFactor(0.7)
+                                  .foregroundColor(selection == o ? Color.white : Color.white.opacity(0.7))
+                                  .frame(maxWidth: .infinity).frame(height: 38)
+                                  .background(Capsule().fill(selection == o ? AnyShapeStyle(Neon.gradient) : AnyShapeStyle(Color.white.opacity(0.1))))
+                          }
+                      }
+                  }
+              }
+          }
+
+          struct SettingsView: View {
+              let back: () -> Void
+              @AppStorage("quality") private var quality = "High"
+              @AppStorage("resolution") private var resolution = "1920×1080"
+              @AppStorage("sound") private var sound = true
+              @AppStorage("showFPS") private var showFPS = false
+
+              var body: some View {
+                  Panel(title: "SETTINGS", back: back) {
+                      Field("GRAPHICS QUALITY") { Chips(options: ["Low", "Medium", "High", "Ultra"], selection: $quality) }
+                      Field("RESOLUTION") { Chips(options: ["1280×720", "1920×1080", "2560×1440", "3840×2160"], selection: $resolution) }
+                      Toggle("Sound", isOn: $sound).tint(Neon.pink).font(.system(size: 16, weight: .semibold))
+                      Toggle("Show FPS", isOn: $showFPS).tint(Neon.pink).font(.system(size: 16, weight: .semibold))
+                      Text("Settings are visual demonstrations only.")
+                          .font(.footnote).foregroundColor(Color.white.opacity(0.6))
+                  }
+              }
+          }
+
+          struct AboutView: View {
+              let back: () -> Void
+              var body: some View {
+                  Panel(title: "ABOUT", back: back) {
+                      VStack(alignment: .leading, spacing: 12) {
+                          Text("GTA VI Mobile").font(.system(size: 20, weight: .bold, design: .rounded))
+                          Text("A fictional, fan-made launcher concept. It is a purely visual simulation: there is no game, no game engine, no downloads and no network access. All artwork is drawn in code.")
+                          Text("Not affiliated with, endorsed by, or connected to Rockstar Games or Take-Two Interactive.")
+                              .foregroundColor(Neon.orange)
+                          Text("Version 1.0").font(.footnote).foregroundColor(Color.white.opacity(0.6))
+                      }
+                      .font(.system(size: 15))
+                      .frame(maxWidth: .infinity, alignment: .leading)
+                  }
+              }
+          }
+
+          // MARK: - Simulated loading
+
+          struct LoadingView: View {
+              let finish: () -> Void
+              private let stages = [
+                  "Initializing game launcher…", "Preparing shaders…", "Optimizing graphics…",
+                  "Loading textures…", "Compiling world assets…", "Preparing Vice City…", "Finalizing installation…"]
+              @State private var progress = 0.0
+              @State private var done = false
+
+              private var stage: Int { min(stages.count - 1, Int(progress * Double(stages.count))) }
+
+              var body: some View {
+                  ZStack {
+                      Color.black.opacity(0.9).ignoresSafeArea()
+                      if done {
+                          completion.transition(.scale(scale: 0.9).combined(with: .opacity))
+                      } else {
+                          loading.transition(.opacity)
+                      }
+                  }
+                  .task { await run() }
+              }
+
+              private var loading: some View {
+                  VStack(spacing: 20) {
+                      Spacer()
+                      Text("VI").font(.system(size: 64, weight: .black, design: .rounded)).italic()
+                          .foregroundStyle(LinearGradient(colors: [Neon.gold, Neon.orange, Neon.pink], startPoint: .top, endPoint: .bottom))
+                          .shadow(color: Neon.pink, radius: 16)
+                      Text("\(Int(progress * 100))%")
+                          .font(.system(size: 54, weight: .heavy, design: .rounded)).monospacedDigit().foregroundColor(.white)
+                      GeometryReader { g in
+                          ZStack(alignment: .leading) {
+                              Capsule().fill(Color.white.opacity(0.12))
+                              Capsule().fill(Neon.gradient)
+                                  .frame(width: max(14, g.size.width * progress))
+                                  .shadow(color: Neon.pink.opacity(0.9), radius: 10)
+                          }
+                      }
+                      .frame(height: 14).frame(maxWidth: 480)
+                      .overlay(Capsule().stroke(Color.white.opacity(0.25), lineWidth: 1).frame(maxWidth: 480))
+                      ZStack {
+                          Text(stages[stage]).id(stage)
+                              .font(.system(size: 17, weight: .semibold, design: .rounded)).foregroundColor(Neon.cyan)
+                              .transition(.opacity.combined(with: .move(edge: .bottom)))
+                      }
+                      .frame(height: 24)
+                      .animation(.easeInOut(duration: 0.3), value: stage)
+                      Text("STEP \(stage + 1) OF \(stages.count)").font(.system(size: 11, weight: .bold)).tracking(3)
+                          .foregroundColor(Color.white.opacity(0.5))
+                      Spacer()
+                      Text("Simulated locally — nothing is downloaded.")
+                          .font(.system(size: 11)).foregroundColor(Color.white.opacity(0.45)).padding(.bottom, 12)
+                  }
+                  .padding(.horizontal, 32)
+              }
+
+              private var completion: some View {
+                  VStack(spacing: 18) {
+                      Image(systemName: "checkmark.seal.fill").font(.system(size: 56))
+                          .foregroundColor(Neon.cyan).shadow(color: Neon.cyan, radius: 14)
+                      Text("DEMO COMPLETE")
+                          .font(.system(size: 32, weight: .black, design: .rounded)).tracking(3)
+                          .foregroundStyle(Neon.gradient).multilineTextAlignment(.center)
+                      Text("This is a visual simulation. No playable game is installed.")
+                          .font(.system(size: 17, weight: .medium)).foregroundColor(Color.white.opacity(0.85))
+                          .multilineTextAlignment(.center)
+                      Button(action: finish) { Text("BACK TO MENU").tracking(3) }
+                          .buttonStyle(PrimaryStyle()).frame(maxWidth: 360).padding(.top, 10)
+                  }
+                  .padding(32)
+              }
+
+              @MainActor
+              private func run() async {
+                  while progress < 1 {
+                      try? await Task.sleep(nanoseconds: UInt64.random(in: 60_000_000...160_000_000))
+                      if Task.isCancelled { return }
+                      let step = Double.random(in: 0.004...0.02)
+                      withAnimation(.linear(duration: 0.15)) { progress = min(1, progress + step) }
+                  }
+                  try? await Task.sleep(nanoseconds: 500_000_000)
+                  if Task.isCancelled { return }
+                  UINotificationFeedbackGenerator().notificationOccurred(.success)
+                  withAnimation(.spring()) { done = true }
+              }
+          }
+          SWIFT_EOF
+          mkdir -p "$(dirname make_icon.py)"
+          cat > make_icon.py <<'PY_EOF'
+          from PIL import Image, ImageDraw, ImageFilter, ImageFont
+          import random
+          S=1024
+          img=Image.new("RGB",(S,S)); px=img.load()
+          stops=[(0,(14,0,46)),(.45,(110,10,120)),(.7,(255,46,148)),(.9,(255,133,31)),(1,(255,210,100))]
+          def lerp(a,b,t): return tuple(int(a[i]+(b[i]-a[i])*t) for i in range(3))
+          for y in range(S):
+              t=min(1,y/(S*0.68)); c=stops[-1][1]
+              for i in range(len(stops)-1):
+                  if stops[i][0]<=t<=stops[i+1][0]:
+                      c=lerp(stops[i][1],stops[i+1][1],(t-stops[i][0])/(stops[i+1][0]-stops[i][0])); break
+              for x in range(S): px[x,y]=c
+          hz=int(S*0.68); d=560; cx,cy=S//2,hz-170
+          sun=Image.new("RGBA",(S,S),(0,0,0,0)); sd=ImageDraw.Draw(sun)
+          sd.ellipse([cx-d//2,cy-d//2,cx+d//2,cy+d//2],fill=(255,150,40,255))
+          for i in range(6):
+              yy=cy+30+i*44; sd.rectangle([0,yy,S,yy+4+i*4],fill=(0,0,0,0))
+          g=sun.filter(ImageFilter.GaussianBlur(40)); img.paste(g,(0,0),g); img.paste(sun,(0,0),sun)
+          dr=ImageDraw.Draw(img); dr.rectangle([0,hz,S,S],fill=(40,6,70))
+          for i in range(14):
+              yy=hz+12+i*i*1.6; w=int(300*(0.4+i/14)); dr.rectangle([cx-w//2,yy,cx+w//2,yy+3+i//2],fill=(255,120,60))
+          random.seed(7); x=0
+          while x<S:
+              w=random.randint(50,90); h=random.randint(60,170)
+              dr.rectangle([x,hz-h,x+w,hz+2],fill=(20,2,40)); dr.line([x,hz-h,x+w,hz-h],fill=(255,46,148),width=3); x+=w+6
+          f=None
+          for p in ["/System/Library/Fonts/Supplemental/Arial Bold.ttf","/System/Library/Fonts/Helvetica.ttc","/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"]:
+              try: f=ImageFont.truetype(p,340); break
+              except Exception: pass
+          if f is None: f=ImageFont.load_default(size=340)
+          txt=Image.new("RGBA",(S,S),(0,0,0,0)); ImageDraw.Draw(txt).text((S//2,330),"VI",font=f,fill=(255,255,255,255),anchor="mm")
+          g=txt.filter(ImageFilter.GaussianBlur(24)); img.paste(g,(0,0),g); img.paste(txt,(0,0),txt)
+          img.convert("RGB").save("GTAVIMobile/Assets.xcassets/AppIcon.appiconset/icon.png")
+          PY_EOF
+          echo '{"info":{"author":"xcode","version":1}}' > GTAVIMobile/Assets.xcassets/Contents.json
+          echo '{"images":[{"filename":"icon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}' > GTAVIMobile/Assets.xcassets/AppIcon.appiconset/Contents.json
+      - name: Generate app icon
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install pillow
+          .venv/bin/python make_icon.py
+      - name: Build unsigned IPA
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          mkdir -p build
+          xcodebuild -project GTAVIMobile.xcodeproj -scheme GTAVIMobile -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/DD \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+          APP=$(find build/DD/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1)
+          mkdir -p build/Payload && cp -R "$APP" build/Payload/
+          (cd build && zip -qry GTAVIMobile.ipa Payload)
+          echo "--- IPA contents ---"
+          unzip -l build/GTAVIMobile.ipa | head -20
+          plutil -p build/Payload/*.app/Info.plist | grep -E "CFBundle(Identifier|DisplayName|Executable)"
+          file build/Payload/*.app/GTAVIMobile
+      - name: Publish IPA as a release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: GTA VI Mobile IPA (build ${{ github.run_number }})
+          files: build/GTAVIMobile.ipa
